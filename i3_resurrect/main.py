@@ -145,7 +145,7 @@ def restore_workspace(workspace, numeric, directory, profile, session, target):
         for file in directory.iterdir():
             if "_layout" not in file.name:
                 continue
-            workspaces.append(file.name.split("_")[1])
+            workspaces.append(util.resolve_workspace_name(file))
     else:
         workspaces.append(workspace)
 
@@ -163,12 +163,17 @@ def restore_workspace(workspace, numeric, directory, profile, session, target):
 
         if target != "programs_only":
             # Load workspace layout.
-            layout.restore(workspace_name, workspace_layout)
+            layout.restore(workspace_name, workspace_layout, i3)
 
         if target != "layout_only":
-            # Restore programs.
             saved_programs = programs.read(ws, directory, profile)
-            programs.restore(workspace_name, saved_programs)
+            launched = programs.restore(workspace_name, saved_programs, i3)
+
+            # Serialize per workspace so duplicate-class windows can only be
+            # swallowed by this workspace's own placeholders.
+            leftovers = layout.wait_for_swallow(workspace_name, len(launched), i3)
+            for placeholder in leftovers:
+                layout.xdo_kill_window(placeholder.window)
 
 
 @main.command("ls")

@@ -3,6 +3,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import i3ipc
@@ -56,7 +57,7 @@ def read(workspace, directory, profile):
     return layout
 
 
-def restore(workspace_name, layout):
+def restore(workspace_name, layout, i3=None):
     """
     Restore an i3 workspace layout.
     """
@@ -87,8 +88,14 @@ def restore(workspace_name, layout):
     for window_id in placeholder_window_ids:
         xdo_kill_window(window_id)
 
-    try:
+    if i3 is None:
         i3 = i3ipc.Connection()
+
+    try:
+        # Move workspace to its original output before creating placeholders,
+        # since criteria matches silently fail on an empty workspace.
+        if "output" in layout:
+            i3.command(f'move workspace to output "{layout["output"]}"')
 
         # append_layout can only insert nodes so we must separately change the
         # layout mode of the workspace node.
@@ -101,9 +108,7 @@ def restore(workspace_name, layout):
         # We don't want to pass the whole layout file because we don't want to
         # append a new workspace. append_layout requires a file path so we must
         # extract the part of the json that we want and store it in a tempfile.
-        restorable_layout = (
-            layout.get("nodes", []) + layout.get("floating_nodes", []),
-        )
+        restorable_layout = layout.get("nodes", []) + layout.get("floating_nodes", [])
         restorable_layout_file = tempfile.NamedTemporaryFile(
             mode="w",
             prefix="i3-resurrect_",
@@ -113,12 +118,6 @@ def restore(workspace_name, layout):
 
         # Create fresh placeholder windows by appending layout to workspace.
         i3.command(f"append_layout {restorable_layout_file.name}")
-
-        # Move workspace to original output
-        if "output" in layout:
-            i3.command(
-                f'[workspace="{workspace_name}"] move workspace to output {layout["output"]}'
-            )
 
         # Delete tempfile.
         restorable_layout_file.close()
@@ -142,6 +141,37 @@ def build_layout(tree, swallow):
     """
     processed = treeutils.process_node(tree, swallow)
     return processed
+
+
+def get_unfilled_placeholders(workspace_name, i3):
+    """Return the workspace's not-yet-swallowed placeholder windows."""
+    return [
+        leaf
+        for leaf in i3.get_tree().leaves()
+        if leaf.workspace() is not None
+        and leaf.workspace().name == workspace_name
+        and leaf.window is not None
+        and leaf.ipc_data.get("swallows") not in (None, [])
+    ]
+
+
+def wait_for_swallow(workspace_name, expected, i3, timeout=15):
+    """
+    Wait until the workspace's placeholders are swallowed, keeping restore
+    serialized per workspace.  Returns any placeholders left unfilled after
+    the timeout so the caller can clean them up.
+    """
+    initial = get_unfilled_placeholders(workspace_name, i3)
+    expected = min(expected, len(initial))
+    deadline = time.time() + timeout
+    while True:
+        unfilled = get_unfilled_placeholders(workspace_name, i3)
+        if len(initial) - len(unfilled) >= expected:
+            break
+        if time.time() >= deadline:
+            break
+        time.sleep(0.25)
+    return get_unfilled_placeholders(workspace_name, i3)
 
 
 def is_placeholder(container):

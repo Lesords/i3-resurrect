@@ -55,9 +55,11 @@ def read(workspace, directory, profile):
     return programs
 
 
-def restore(workspace_name, saved_programs):
+def restore(workspace_name, saved_programs, i3=None):
     """
     Restore the running programs from an i3 workspace.
+
+    Returns a list of (cmdline, working_directory) for each program launched.
     """
     # Remove already running programs from the list of program to restore.
     running_programs = get_programs(workspace_name, False)
@@ -65,7 +67,10 @@ def restore(workspace_name, saved_programs):
         if program in saved_programs:
             saved_programs.remove(program)
 
-    i3 = i3ipc.Connection()
+    if i3 is None:
+        i3 = i3ipc.Connection()
+
+    launched = []
     for entry in saved_programs:
         cmdline = entry["command"]
         working_directory = entry["working_directory"]
@@ -92,6 +97,8 @@ def restore(workspace_name, saved_programs):
 
         # Execute command via i3 exec.
         i3.command(f'exec "cd \\"{working_directory}\\" && {command}"')
+        launched.append((cmdline, working_directory))
+    return launched
 
 
 def get_programs(workspace, numeric):
@@ -168,9 +175,13 @@ def get_window_pid(con):
     Get window PID using xprop.
 
     Args:
-        con: The window container node whose PID to look up.
+        con: The window container node whose PID to look up.  Accepts both a
+        plain dict (from i3-msg) and an i3ipc Con object.
     """
-    window_id = con["window"]
+    if isinstance(con, dict):
+        window_id = con.get("window")
+    else:
+        window_id = con.window
     if window_id is None:
         return 0
 
