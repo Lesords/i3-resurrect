@@ -71,7 +71,8 @@ def save_workspace(workspace, numeric, directory, profile, session, swallow, tar
         i3 = i3ipc.Connection()
         workspaces = i3.get_workspaces()
         directory = directory / session
-        workspaces = [ ws.name for ws in workspaces]
+        # get_workspaces() omits the i3-internal scratchpad; include it.
+        workspaces = [ws.name for ws in workspaces] + ["__i3_scratch"]
     elif workspace is None:
         i3 = i3ipc.Connection()
         workspace = i3.get_tree().find_focused().workspace()
@@ -157,6 +158,14 @@ def restore_workspace(workspace, numeric, directory, profile, session, target):
             workspace_name = workspace_layout["name"]
         else:
             workspace_name = ws
+
+        # The scratchpad can't be focused/restored as a layout; launch and move its windows.
+        if workspace_name == "__i3_scratch":
+            if target != "layout_only":
+                saved_programs = programs.read(ws, directory, profile)
+                launched = programs.restore(workspace_name, saved_programs, i3)
+                layout.wait_for_scratchpad(workspace_layout, len(launched), i3)
+            continue
 
         # Switch to the workspace which we are loading.
         i3.command(f'workspace --no-auto-back-and-forth "{workspace_name}"')

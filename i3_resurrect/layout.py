@@ -1,4 +1,5 @@
 import json
+import re
 import shlex
 import subprocess
 import sys
@@ -172,6 +173,47 @@ def wait_for_swallow(workspace_name, expected, i3, timeout=15):
             break
         time.sleep(0.25)
     return get_unfilled_placeholders(workspace_name, i3)
+
+
+def wait_for_scratchpad(layout, expected, i3, timeout=15):
+    """
+    Wait for new windows matching the scratchpad's swallow criteria and move
+    them into the scratchpad, ignoring already-open windows.
+
+    Returns the number of windows moved.
+    """
+    criteria = []
+
+    def walk(con):
+        criteria.extend(con.get("swallows", []))
+        for node in con.get("nodes", []) + con.get("floating_nodes", []):
+            walk(node)
+
+    walk(layout)
+    if not criteria or expected <= 0:
+        return 0
+
+    existing = {leaf.window for leaf in i3.get_tree().leaves() if leaf.window is not None}
+    moved = 0
+    deadline = time.time() + timeout
+    while moved < expected:
+        for leaf in i3.get_tree().leaves():
+            if leaf.window is None or leaf.window in existing:
+                continue
+            props = leaf.ipc_data.get("window_properties", {}) or {}
+            if not any(
+                all(re.match(pattern, props.get(key, "")) for key, pattern in rule.items())
+                for rule in criteria
+            ):
+                continue
+            i3.command(f"[con_id={leaf.id}] move scratchpad")
+            existing.add(leaf.window)
+            moved += 1
+        if moved < expected:
+            if time.time() >= deadline:
+                break
+            time.sleep(0.25)
+    return moved
 
 
 def is_placeholder(container):

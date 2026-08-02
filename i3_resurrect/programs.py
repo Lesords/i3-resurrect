@@ -170,9 +170,48 @@ def windows_in_workspace(workspace, numeric):
         yield (con, pid)
 
 
+def _probe_pid(pid):
+    """
+    Return True if pid has a readable command line.
+
+    Rules out bogus PIDs such as 2 reported by some Electron/Flatpak windows.
+    """
+    try:
+        return bool(psutil.Process(pid).cmdline())
+    except Exception:
+        return False
+
+
+def _find_pid_by_class(con):
+    """
+    Fallback for get_window_pid when _NET_WM_PID is invalid.
+
+    Matches the window's class/instance to a running process.
+    """
+    if isinstance(con, dict):
+        props = con.get("window_properties") or {}
+    else:
+        props = con.ipc_data.get("window_properties") or {}
+    needles = [props.get("instance"), props.get("class")]
+    needles = [n.lower() for n in needles if n]
+    if not needles:
+        return 0
+
+    for proc in psutil.process_iter(["pid", "cmdline"]):
+        try:
+            cmd = " ".join(proc.info["cmdline"] or [])
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            continue
+        if "--type=" in cmd:
+            continue
+        if any(n in cmd.lower() for n in needles):
+            return proc.info["pid"]
+    return 0
+
+
 def get_window_pid(con):
     """
-    Get window PID using xprop.
+    Get window PID using xprop, with a class/instance fallback.
 
     Args:
         con: The window container node whose PID to look up.  Accepts both a
@@ -185,6 +224,7 @@ def get_window_pid(con):
     if window_id is None:
         return 0
 
+    pid = 0
     try:
         xprop_output = (
             subprocess.check_output(
@@ -196,7 +236,10 @@ def get_window_pid(con):
         )
         pid = int(xprop_output[len(xprop_output) - 1])
     except (subprocess.CalledProcessError, ValueError, IndexError):
-        return 0
+        pid = 0
+
+    if pid <= 0 or not _probe_pid(pid):
+        pid = _find_pid_by_class(con) or 0
 
     return pid
 
