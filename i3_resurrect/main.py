@@ -94,6 +94,18 @@ def save_workspace(workspace, numeric, directory, profile, session, swallow, tar
             # Save running programs to file.
             programs.save(ws, numeric, directory, profile)
 
+    if session is not None:
+        # Prune archives of workspaces that no longer exist so session
+        # restore only resurrects the workspaces of the latest save.
+        saved_files = {
+            f"workspace_{util.filename_filter(ws)}_{kind}.json"
+            for ws in workspaces
+            for kind in ("layout", "programs")
+        }
+        for file in directory.iterdir():
+            if file.is_file() and file.name not in saved_files:
+                file.unlink()
+
 
 @main.command("restore")
 @click.option(
@@ -142,7 +154,9 @@ def restore_workspace(workspace, numeric, directory, profile, session, target):
 
     if session is not None:
         directory = directory / session
-        # Error check if directory exists
+        if not directory.is_dir():
+            util.eprint(f'Session directory "{directory}" does not exist.')
+            sys.exit(1)
         for file in directory.iterdir():
             if "_layout" not in file.name:
                 continue
