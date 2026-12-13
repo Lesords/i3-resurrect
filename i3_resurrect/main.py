@@ -194,7 +194,12 @@ def restore_workspace(workspace, numeric, directory, profile, session, target):
 
             # Serialize per workspace so duplicate-class windows can only be
             # swallowed by this workspace's own placeholders.
-            leftovers = layout.wait_for_swallow(workspace_name, len(launched), i3)
+            leftovers = layout.wait_for_swallow(
+                workspace_name,
+                len(launched),
+                i3,
+                timeout=config.get("swallow_timeout", 15),
+            )
             for placeholder in leftovers:
                 layout.xdo_kill_window(placeholder.window)
 
