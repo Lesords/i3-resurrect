@@ -178,7 +178,12 @@ def restore_workspace(workspace, numeric, directory, profile, session, target):
             if target != "layout_only":
                 saved_programs = programs.read(ws, directory, profile)
                 launched = programs.restore(workspace_name, saved_programs, i3)
-                layout.wait_for_scratchpad(workspace_layout, len(launched), i3)
+                layout.wait_for_scratchpad(
+                    workspace_layout,
+                    len(launched),
+                    i3,
+                    timeout=config.get("swallow_timeout", 15),
+                )
             continue
 
         # Switch to the workspace which we are loading.
