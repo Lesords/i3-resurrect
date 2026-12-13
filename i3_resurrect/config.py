@@ -18,12 +18,23 @@ def create_default():
         "directory": "~/.i3/i3-resurrect/",
         "window_command_mappings": [
             {
-                "class": "^Gnome-terminal$",
-                "command": "gnome-terminal",
+                "class": "org.mozilla.firefox",
+                "command": "firefox",
+            },
+            {
+                "class": "obsidian",
+                "command": "flatpak run md.obsidian.Obsidian",
             },
         ],
-        "window_swallow_criteria": {},
-        "terminals": ["Gnome-terminal", "Alacritty"],
+        "window_swallow_criteria": {
+            "org.mozilla.firefox": ["instance"],
+        },
+        "terminals": [
+            "Gnome-terminal",
+            "Alacritty",
+            "com.mitchellh.ghostty",
+            "org.wezfurlong.wezterm",
+        ],
     }
 
     # Make config directory if it doesn't exist.
