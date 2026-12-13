@@ -1,4 +1,5 @@
 import json
+import re
 import shlex
 import shutil
 import subprocess
@@ -186,27 +187,49 @@ def _find_pid_by_class(con):
     """
     Fallback for get_window_pid when _NET_WM_PID is invalid.
 
-    Matches the window's class/instance to a running process.
+    Matches the window's class/instance against running processes: against
+    the executable's path components, and against app-id shaped arguments
+    such as flatpak's "md.obsidian.Obsidian".  Component-wise matching
+    avoids picking up unrelated processes whose arguments merely mention
+    the app, such as an editor editing a file named after it.
     """
     if isinstance(con, dict):
         props = con.get("window_properties") or {}
     else:
         props = con.ipc_data.get("window_properties") or {}
-    needles = [props.get("instance"), props.get("class")]
-    needles = [n.lower() for n in needles if n]
+    needles = set()
+    for n in (props.get("instance"), props.get("class")):
+        if n:
+            needles.update(p for p in re.split(r"[/.]", n.lower()) if p)
     if not needles:
         return 0
 
+    def components(token):
+        return {p for p in re.split(r"[/.]", token) if p}
+
+    best_pid = None
+    best_score = 0
     for proc in psutil.process_iter(["pid", "cmdline"]):
-        try:
-            cmd = " ".join(proc.info["cmdline"] or [])
-        except (psutil.NoSuchProcess, psutil.AccessDenied):
+        cmdline = proc.info.get("cmdline") or []
+        if not cmdline or "--type=" in " ".join(cmdline):
             continue
-        if "--type=" in cmd:
+        if needles & components(cmdline[0].lower()):
+            score = 2
+        elif any(
+            len(tok.split(".")) >= 3
+            and "/" not in tok
+            and needles & components(tok.lower())
+            for tok in cmdline[1:]
+        ):
+            score = 1
+        else:
             continue
-        if any(n in cmd.lower() for n in needles):
-            return proc.info["pid"]
-    return 0
+        if score > best_score:
+            best_score = score
+            best_pid = proc.info["pid"]
+        if best_score == 2:
+            break
+    return best_pid or 0
 
 
 def get_window_pid(con):
