@@ -177,8 +177,9 @@ def wait_for_swallow(workspace_name, expected, i3, timeout=15):
 
 def wait_for_scratchpad(layout, expected, i3, timeout=15):
     """
-    Wait for new windows matching the scratchpad's swallow criteria and move
-    them into the scratchpad, ignoring already-open windows.
+    Wait for new windows on the workspace that was focused when this function
+    was called, matching the scratchpad's swallow criteria, and move them into
+    the scratchpad, ignoring already-open windows.
 
     Returns the number of windows moved.
     """
@@ -194,11 +195,17 @@ def wait_for_scratchpad(layout, expected, i3, timeout=15):
         return 0
 
     existing = {leaf.window for leaf in i3.get_tree().leaves() if leaf.window is not None}
+    # Scratchpad programs are launched on the currently focused workspace, so
+    # only harvest new windows there and leave windows opened elsewhere alone.
+    home_ws = i3.get_tree().find_focused().workspace().name
     moved = 0
     deadline = time.time() + timeout
     while moved < expected:
         for leaf in i3.get_tree().leaves():
             if leaf.window is None or leaf.window in existing:
+                continue
+            ws = leaf.workspace()
+            if ws is None or ws.name != home_ws:
                 continue
             props = leaf.ipc_data.get("window_properties", {}) or {}
             if not any(
