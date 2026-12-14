@@ -97,14 +97,25 @@ def restore(workspace_name, layout, i3=None):
         # since criteria matches silently fail on an empty workspace.
         if "output" in layout:
             i3.command(f'move workspace to output "{layout["output"]}"')
+            # The output move swaps workspaces across outputs and can leave
+            # focus on a workspace other than ours, while the layout command
+            # and append_layout below act on the *current* workspace.
+            # Re-assert ours so placeholders are never appended elsewhere.
+            i3.command(
+                f'workspace --no-auto-back-and-forth "{workspace_name}"'
+            )
 
         # append_layout can only insert nodes so we must separately change the
         # layout mode of the workspace node.
         ws_layout_mode = layout.get("layout", "default")
-        tree = i3.get_tree()
-        focused = tree.find_focused()
-        workspace_node = focused.workspace()
-        workspace_node.command(f"layout {ws_layout_mode}")
+        workspace_node = None
+        for output in i3.get_tree().nodes:
+            for content in output.nodes:
+                for ws in content.nodes:
+                    if ws.type == "workspace" and ws.name == workspace_name:
+                        workspace_node = ws
+        if workspace_node is not None:
+            workspace_node.command(f"layout {ws_layout_mode}")
 
         # We don't want to pass the whole layout file because we don't want to
         # append a new workspace. append_layout requires a file path so we must
@@ -163,6 +174,12 @@ def wait_for_swallow(workspace_name, expected, i3, timeout=15):
     the timeout so the caller can clean them up.
     """
     initial = get_unfilled_placeholders(workspace_name, i3)
+    if expected > 0 and not initial:
+        util.eprint(
+            f'Warning: programs were launched for workspace "{workspace_name}" '
+            "but no placeholders were found on it; the layout may have been "
+            "appended to another workspace."
+        )
     expected = min(expected, len(initial))
     deadline = time.time() + timeout
     while True:
